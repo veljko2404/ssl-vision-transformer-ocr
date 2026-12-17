@@ -1,19 +1,19 @@
 """
 Tiny Vision Transformer for line-level OCR trained with CTC (< 1M parameters).
 
-Input  : [B, 1, 64, 288] grayscale in [0, 1]  (same tensors as OCRDataset)
+Input  : [B, 1, 64, 288] grayscale in [0, 1]  (pixel values / 255)
 Tokens : 16x4 patches -> 4 x 72 grid = 288 tokens, d = 128
-Output : [72, B, NUM_CLASSES] CTC logits      (same layout as the CNN models)
+Output : [72, B, NUM_CLASSES] CTC logits      (same layout as the HFF CNN models)
 
 The encoder is shared by all self-supervised methods (MAE, SeqCLR, DINO);
-only ViTEncoder weights are transferred to the OCR model.
+only VisionTransformerEncoder weights are transferred to the OCR model.
 """
 import warnings
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from config_ssl import (IMG_H, IMG_W, PATCH, EMBED_DIM, DEPTH, HEADS, MLP_RATIO, ALIBI,
+from config import (IMG_H, IMG_W, PATCH, EMBED_DIM, DEPTH, HEADS, MLP_RATIO, ALIBI,
                         MAX_PARAMS, NUM_CLASSES)
 
 
@@ -113,7 +113,7 @@ def _init_weights(m):
         nn.init.zeros_(m.bias)
 
 
-class ViTEncoder(nn.Module):
+class VisionTransformerEncoder(nn.Module):
     def __init__(self, img_size=(IMG_H, IMG_W), patch=PATCH, dim=EMBED_DIM, depth=DEPTH,
                  heads=HEADS, mlp_ratio=MLP_RATIO, drop_path: float = 0.0, alibi: bool = ALIBI):
         super().__init__()
@@ -172,9 +172,9 @@ class ViTEncoder(nn.Module):
         return tokens.view(B, self.grid[0], self.grid[1], d).mean(1)
 
 
-class ViTOCR(nn.Module):
+class VisionTransformerOCR(nn.Module):
     """ViT encoder + per-column linear CTC classifier."""
-    def __init__(self, encoder: ViTEncoder, num_classes: int = NUM_CLASSES, linear_probe: bool = False):
+    def __init__(self, encoder: VisionTransformerEncoder, num_classes: int = NUM_CLASSES, linear_probe: bool = False):
         super().__init__()
         self.encoder = encoder
         self.linear_probe = linear_probe
@@ -189,7 +189,7 @@ class ViTOCR(nn.Module):
 
         n = count_params(self)
         if n > MAX_PARAMS:
-            warnings.warn(f"ViTOCR has {n:,} parameters (> budget of {MAX_PARAMS:,})")
+            warnings.warn(f"VisionTransformerOCR has {n:,} parameters (> budget of {MAX_PARAMS:,})")
 
     def train(self, mode: bool = True):
         super().train(mode)
@@ -215,7 +215,7 @@ def count_params(model: nn.Module, trainable_only: bool = False) -> int:
     return sum(p.numel() for p in model.parameters() if p.requires_grad or not trainable_only)
 
 
-def param_breakdown(model: ViTOCR) -> dict:
+def param_breakdown(model: VisionTransformerOCR) -> dict:
     enc = model.encoder
     return {
         "patch_embed": count_params(enc.patch_embed),
@@ -227,9 +227,9 @@ def param_breakdown(model: ViTOCR) -> dict:
     }
 
 
-def load_vit_ocr(path, device="cpu") -> ViTOCR:
-    """Loads a fine-tuned checkpoint saved by finetune_ssl.finetune()."""
+def load_vision_transformer_ocr(path, device="cpu") -> VisionTransformerOCR:
+    """Loads a fine-tuned checkpoint saved by finetune.finetune()."""
     ckpt = torch.load(path, map_location=device)
-    model = ViTOCR(ViTEncoder(), NUM_CLASSES, linear_probe=ckpt["result"]["mode"] == "linear")
+    model = VisionTransformerOCR(VisionTransformerEncoder(), NUM_CLASSES, linear_probe=ckpt["result"]["mode"] == "linear")
     model.load_state_dict(ckpt["model"])
     return model.to(device).eval()

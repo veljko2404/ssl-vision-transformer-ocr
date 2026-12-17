@@ -11,9 +11,9 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from config_ssl import N_WINDOWS, SEQCLR_HIDDEN, SEQCLR_PROJ_DIM, SEQCLR_TEMP
-from ssl_methods.augment import augment
-from ssl_methods.common import SSLMethod, window_pool, ink_windows
+from config import N_WINDOWS, SEQCLR_HIDDEN, SEQCLR_PROJ_DIM, SEQCLR_TEMP
+from methods.augment import augment
+from methods.common import SSLMethod, window_pool, ink_windows
 
 
 def nt_xent(z1, z2, temperature):

@@ -19,11 +19,11 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from config_ssl import (N_WINDOWS, DINO_OUT_DIM, DINO_HIDDEN, DINO_BOTTLENECK, DINO_TEACHER_TEMP,
+from config import (N_WINDOWS, DINO_OUT_DIM, DINO_HIDDEN, DINO_BOTTLENECK, DINO_TEACHER_TEMP,
                         DINO_STUDENT_TEMP, DINO_MOMENTUM, DINO_CENTER_MOMENTUM)
-from models.vit_ocr import _init_weights
-from ssl_methods.augment import augment
-from ssl_methods.common import SSLMethod, window_pool, ink_windows
+from models.vision_transformer import _init_weights
+from methods.augment import augment
+from methods.common import SSLMethod, window_pool, ink_windows
 
 
 class DINOHead(nn.Module):

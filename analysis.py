@@ -3,21 +3,21 @@ import time
 import torch
 import torch.nn.functional as F
 
-from config_ssl import IMG_H, IMG_W, DEVICE
-from models.vit_ocr import ViTEncoder
-from ssl_utils import amp_setup, autocast, sync
+from config import IMG_H, IMG_W, DEVICE
+from models.vision_transformer import VisionTransformerEncoder
+from train_utils import amp_setup, autocast, sync
 
 
-def load_encoder(path=None, device=DEVICE) -> ViTEncoder:
-    """Pretrained encoder from ssl_vit_<method>.pt, or a randomly initialized one if path is None."""
-    enc = ViTEncoder()
+def load_encoder(path=None, device=DEVICE) -> VisionTransformerEncoder:
+    """Pretrained encoder from pretrained_<method>.pt, or a randomly initialized one if path is None."""
+    enc = VisionTransformerEncoder()
     if path is not None:
         enc.load_state_dict(torch.load(path, map_location="cpu")["encoder"])
     return enc.to(device).eval()
 
 
 @torch.no_grad()
-def pca_rgb(encoder: ViTEncoder, x: torch.Tensor):
+def pca_rgb(encoder: VisionTransformerEncoder, x: torch.Tensor):
     """
     Projects all patch tokens of a batch on their first 3 principal components and shows them as RGB
     (the visualization used in DINO / DINOv2). Patches with similar features get similar colours,
@@ -39,7 +39,7 @@ def pca_rgb(encoder: ViTEncoder, x: torch.Tensor):
 
 
 @torch.no_grad()
-def mean_attention_distance(encoder: ViTEncoder, x: torch.Tensor) -> torch.Tensor:
+def mean_attention_distance(encoder: VisionTransformerEncoder, x: torch.Tensor) -> torch.Tensor:
     """
     Average distance (in pixels) between a query patch and the patches it attends to,
     per layer and head. Low values = local attention (convolution-like), high = global.

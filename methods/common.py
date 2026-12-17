@@ -5,7 +5,7 @@ import torch.nn.functional as F
 
 
 class SSLMethod(nn.Module):
-    """Interface used by pretrain_ssl.pretrain()."""
+    """Interface used by pretrain.pretrain()."""
 
     def loss(self, x, step: int):
         """x: clean images [B, 1, H, W] in [0, 1]. Returns (loss, dict of detached logs)."""

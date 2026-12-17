@@ -4,9 +4,9 @@ Data utilities for the self-supervised ViT experiments.
 - build_cache(): reads all PNGs once into a uint8 array (~1.8 GB for 100k images)
 - make_splits(): seeded 80/10/10 split, identical to
       random_split(ds, [train, val, test], generator=torch.Generator().manual_seed(SPLIT_SEED))
-  on OCRDataset, so the CNN baselines can be retrained on exactly the same split
+  on the HFF project's OCRDataset, so its CNN baselines can be retrained on exactly the same split
 - ImageBank: keeps the whole dataset on the GPU and serves batches without DataLoader
-  workers (augmentations also run on the GPU, see ssl_methods/augment.py)
+  workers (augmentations also run on the GPU, see methods/augment.py)
 """
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -16,8 +16,8 @@ import pandas as pd
 import torch
 from PIL import Image
 
-from config_ssl import IMG_H, IMG_W, MIN_LEN, MAX_LEN, DEVICE, SEED, SPLIT_SEED, CACHE_DIR
-from models.model_cnn_transformer import normalize_text, char2idx
+from config import IMG_H, IMG_W, MIN_LEN, MAX_LEN, DEVICE, SEED, SPLIT_SEED, CACHE_DIR
+from text_utils import normalize_text, char2idx
 
 
 def _read_labels(csv_path) -> pd.DataFrame:
@@ -27,7 +27,7 @@ def _read_labels(csv_path) -> pd.DataFrame:
 
 def build_cache(img_dir="dataset/images", csv_path="dataset/labels.csv", cache_dir=CACHE_DIR,
                 workers: int = 8):
-    """Applies the same filtering as OCRDataset (same order -> same indices) and caches the images."""
+    """Applies the same filtering as the HFF project's OCRDataset (same order -> same indices) and caches the images."""
     img_dir, cache_dir = Path(img_dir), Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
 

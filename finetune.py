@@ -2,9 +2,9 @@
 Supervised CTC fine-tuning / linear probing of the tiny ViT, with or without SSL initialization.
 
 Usage:
-    python finetune_ssl.py --init scratch --frac 1.0
-    python finetune_ssl.py --init saved_models/ssl_vit_mae.pt --frac 0.01
-    python finetune_ssl.py --init saved_models/ssl_vit_dino.pt --mode linear
+    python finetune.py --init scratch --frac 1.0
+    python finetune.py --init saved_models/pretrained_mae.pt --frac 0.01
+    python finetune.py --init saved_models/pretrained_dino.pt --mode linear
 
 mode="full"   : all weights trained, layer-wise LR decay for pretrained encoders
 mode="linear" : frozen encoder, only BatchNorm(affine=False) + Linear CTC head (representation quality)
@@ -17,12 +17,12 @@ from pathlib import Path
 import torch
 import torch.nn as nn
 
-from config_ssl import *
-from models.vit_ocr import ViTEncoder, ViTOCR, count_params
-from models.model_cnn_transformer import ctc_greedy_decode, cer
-from ssl_data import label_subset
-from ssl_methods.augment import augment
-from ssl_utils import lr_at, set_lr, param_groups, amp_setup, autocast
+from config import *
+from models.vision_transformer import VisionTransformerEncoder, VisionTransformerOCR, count_params
+from text_utils import ctc_greedy_decode, cer
+from data import label_subset
+from methods.augment import augment
+from train_utils import lr_at, set_lr, param_groups, amp_setup, autocast
 
 ctc_loss = nn.CTCLoss(blank=0, zero_infinity=True)
 
@@ -61,13 +61,13 @@ def finetune(bank, splits, init=None, init_name=None, label_frac=1.0, mode="full
     linear = mode == "linear"
     torch.manual_seed(seed)
 
-    encoder = ViTEncoder(drop_path=0.0 if linear else FT_DROP_PATH)
+    encoder = VisionTransformerEncoder(drop_path=0.0 if linear else FT_DROP_PATH)
     if init is not None:
         ck = torch.load(init, map_location="cpu")
         encoder.load_state_dict(ck["encoder"])
         init_name = init_name or ck.get("method", Path(init).stem)
     init_name = init_name or "scratch"
-    model = ViTOCR(encoder, NUM_CLASSES, linear_probe=linear).to(DEVICE)
+    model = VisionTransformerOCR(encoder, NUM_CLASSES, linear_probe=linear).to(DEVICE)
 
     pretrained = init is not None
     llrd = llrd if llrd is not None else (FT_LLRD if pretrained and not linear else 1.0)
@@ -139,10 +139,10 @@ def finetune(bank, splits, init=None, init_name=None, label_frac=1.0, mode="full
 
 
 if __name__ == "__main__":
-    from ssl_data import build_cache, load_cache, make_splits, ImageBank
+    from data import build_cache, load_cache, make_splits, ImageBank
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("--init", default="scratch", help="'scratch' or path to an ssl_vit_<method>.pt checkpoint")
+    ap.add_argument("--init", default="scratch", help="'scratch' or path to an pretrained_<method>.pt checkpoint")
     ap.add_argument("--frac", type=float, default=1.0, choices=LABEL_FRACTIONS)
     ap.add_argument("--mode", choices=("full", "linear"), default="full")
     ap.add_argument("--steps", type=int, default=None)
@@ -154,6 +154,6 @@ if __name__ == "__main__":
     bank = ImageBank(images, texts)
     splits = make_splits(len(bank))
     init = None if args.init == "scratch" else args.init
-    name = "scratch" if init is None else Path(init).stem.replace("ssl_vit_", "")
+    name = "scratch" if init is None else Path(init).stem.replace("pretrained_", "")
     finetune(bank, splits, init=init, init_name=name, label_frac=args.frac, mode=args.mode, steps=args.steps,
-             save_path=Path(SAVE_DIR) / f"vit_ocr_{name}_{args.mode}_{args.frac:g}.pt")
+             save_path=Path(SAVE_DIR) / f"vision_transformer_{name}_{args.mode}_{args.frac:g}.pt")

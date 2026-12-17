@@ -12,11 +12,11 @@ mask_mode="column" : whole vertical columns are masked (MaskOCR-style). The mode
 import torch
 import torch.nn as nn
 
-from config_ssl import (MAE_MASK_RATIO, MAE_MASK_MODE, MAE_DEC_DIM, MAE_DEC_DEPTH,
+from config import (MAE_MASK_RATIO, MAE_MASK_MODE, MAE_DEC_DIM, MAE_DEC_DEPTH,
                         MAE_DEC_HEADS, MAE_NORM_PIX_EPS)
-from models.vit_ocr import Block, sincos_pos_embed_2d, _init_weights
-from ssl_methods.augment import augment
-from ssl_methods.common import SSLMethod
+from models.vision_transformer import Block, sincos_pos_embed_2d, _init_weights
+from methods.augment import augment
+from methods.common import SSLMethod
 
 
 class MAE(SSLMethod):
