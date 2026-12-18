@@ -24,7 +24,7 @@ def perspective(img):
         random.uniform(-0.0005,0.0005),
         random.uniform(-0.0005,0.0005)
     )
-    return img.transform((IMG_W,IMG_H), Image.PERSPECTIVE, coeffs, Image.BILINEAR)
+    return img.transform((IMG_W,IMG_H), Image.Transform.PERSPECTIVE, coeffs, Image.Resampling.BILINEAR)
 
 def gradient_bg():
     img = Image.new("L", (IMG_W, IMG_H))
@@ -56,7 +56,7 @@ def gaussian_blur(img, amount):
 
 def rotate_img(img, degrees, bg):
         angle = random.uniform(-degrees, degrees)
-        return img.rotate(angle, resample=Image.BILINEAR, fillcolor=bg)
+        return img.rotate(angle, resample=Image.Resampling.BILINEAR, fillcolor=bg)
 
 FONTS = [
     "dataset/fonts/DejaVuSans.ttf",

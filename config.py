@@ -12,7 +12,7 @@ ALPHABET_FOR_GENERATING = string.ascii_uppercase + string.ascii_lowercase + stri
 MIN_LEN, MAX_LEN = 2, 12
 ALLOWED = set(ALPHABET)
 NUM_CLASSES = len(ALPHABET) + 1    # + CTC blank (index 0)
-DIFFICULTY_RATIO = [0.2, 0.6, 0.2] # easy / medium / hard augmentation in the generator
+DIFFICULTY_RATIO = [0.2, 0.4, 0.4] # easy / medium / hard augmentation in the generator
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 SEED = 42
