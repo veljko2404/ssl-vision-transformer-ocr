@@ -22,7 +22,7 @@ from models.vision_transformer import VisionTransformerEncoder, VisionTransforme
 from text_utils import ctc_greedy_decode, cer
 from data import label_subset
 from methods.augment import augment
-from train_utils import lr_at, set_lr, param_groups, amp_setup, autocast
+from train_utils import lr_at, set_lr, param_groups, amp_setup, autocast, fmt_time
 
 ctc_loss = nn.CTCLoss(blank=0, zero_infinity=True)
 
@@ -82,13 +82,15 @@ def finetune(bank, splits, init=None, init_name=None, label_frac=1.0, mode="full
     trainable = [p for p in model.parameters() if p.requires_grad]
     sampler = bank.infinite(lab_idx, batch_size)
 
+    title = f"{init_name.upper()} │ {'linear probe' if linear else 'fine-tune'} │ {label_frac:.0%} labels ({len(lab_idx):,} imgs)"
     if verbose:
-        print(f"[{init_name} | {mode} | {label_frac:g} labels = {len(lab_idx)} imgs] "
-              f"params {count_params(model):,} (trainable {count_params(model, True):,}) | "
-              f"steps {steps} | lr {lr} | llrd {llrd}")
+        print(f"\n{'═' * 78}\n {title}")
+        print(f" trainable {count_params(model, True):,} / {count_params(model):,} params │ {steps} steps │ "
+              f"lr {lr:g} │ llrd {llrd:g} │ amp: {str(amp_dtype).replace('torch.', '')}\n{'═' * 78}")
 
     best = {"cer": float("inf"), "step": 0}
     best_state, history = None, []
+    loss_sum, loss_n = 0.0, 0
     t0 = time.time()
     model.train()
     for step in range(steps):
@@ -106,16 +108,23 @@ def finetune(bank, splits, init=None, init_name=None, label_frac=1.0, mode="full
         torch.nn.utils.clip_grad_norm_(trainable, FT_CLIP)
         scaler.step(opt)
         scaler.update()
+        loss_sum, loss_n = loss_sum + loss.detach(), loss_n + 1
 
         if (step + 1) % eval_every == 0 or step + 1 == steps:
+            train_loss = float(loss_sum) / loss_n
+            loss_sum, loss_n = 0.0, 0
             val = evaluate(model, bank, val_idx, amp_dtype=amp_dtype)
-            history.append({"step": step + 1, "train_loss": loss.item(), **{f"val_{k}": v for k, v in val.items()}})
-            if val["cer"] < best["cer"]:
+            history.append({"step": step + 1, "train_loss": train_loss, **{f"val_{k}": v for k, v in val.items()}})
+            improved = val["cer"] < best["cer"]
+            if improved:
                 best = {"cer": val["cer"], "step": step + 1}
                 best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
             if verbose:
-                print(f"  step {step + 1:5d}/{steps} | train_loss {loss.item():.4f} | val_loss {val['loss']:.4f} "
-                      f"| val_CER {val['cer']:.4f} | val_word_acc {val['word_acc']:.4f}")
+                el = time.time() - t0
+                eta = el / (step + 1) * (steps - step - 1)
+                print(f" step {step + 1:5d}/{steps} │ train_loss {train_loss:7.4f} │ val_loss {val['loss']:7.4f} │ "
+                      f"val_CER {val['cer'] * 100:6.2f}% │ val_word_acc {val['word_acc'] * 100:5.1f}% │ "
+                      f"{'★ best' if improved else '      '} │ elapsed {fmt_time(el)} │ ETA {fmt_time(eta)}", flush=True)
             model.train()
 
     train_min = (time.time() - t0) / 60
@@ -129,8 +138,8 @@ def finetune(bank, splits, init=None, init_name=None, label_frac=1.0, mode="full
         "train_min": train_min,
     }
     if verbose:
-        print(f"  TEST | CER {test['cer']:.4f} | word_acc {test['word_acc']:.4f} | best val step {best['step']} "
-              f"| {train_min:.1f} min")
+        print(f"{'─' * 78}\n TEST  CER {test['cer'] * 100:.2f}%  │  word acc {test['word_acc'] * 100:.1f}%  │  "
+              f"best val step {best['step']}  │  {fmt_time(train_min * 60)}\n")
     if save_path is not None:
         Path(save_path).parent.mkdir(parents=True, exist_ok=True)
         torch.save({"model": best_state, "result": result, "history": history,

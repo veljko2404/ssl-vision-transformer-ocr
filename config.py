@@ -12,7 +12,7 @@ ALPHABET_FOR_GENERATING = string.ascii_uppercase + string.ascii_lowercase + stri
 MIN_LEN, MAX_LEN = 2, 12
 ALLOWED = set(ALPHABET)
 NUM_CLASSES = len(ALPHABET) + 1    # + CTC blank (index 0)
-DIFFICULTY_RATIO = [0.2, 0.4, 0.4] # easy / medium / hard augmentation in the generator
+DIFFICULTY_RATIO = [0.2, 0.6, 0.2] # easy / medium / hard augmentation in the generator
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 SEED = 42
@@ -33,7 +33,7 @@ MAX_PARAMS = 1_000_000     # budget; a warning is raised if the OCR model exceed
 PRETRAIN_BATCH_SIZE = 256
 PRETRAIN_WEIGHT_DECAY = 0.05
 PRETRAIN_WARMUP_EPOCHS = 5
-PRETRAIN_EPOCHS = {"mae": 100, "seqclr": 60, "dino": 60}
+PRETRAIN_EPOCHS = {"mae": 100, "seqclr": 10, "dino": 20}   # SeqCLR pos_acc reaches 99% by epoch 5 (first T4 run)
 PRETRAIN_LR = {"mae": 1.5e-3, "seqclr": 1e-3, "dino": 5e-4}
 PRETRAIN_CLIP = 3.0
 PRETRAIN_CKPT_EVERY = 5         # epochs between resumable checkpoints (Colab disconnects)
@@ -74,10 +74,10 @@ FT_WEIGHT_DECAY = 0.05
 FT_LLRD = 0.75             # layer-wise LR decay for pretrained encoders (1.0 = off, used for scratch)
 FT_DROP_PATH = 0.1
 FT_WARMUP_STEPS = 500
-FT_STEPS = {1.0: 10_000, 0.1: 4_000, 0.01: 2_000}   # ~32 / 128 / 640 epochs of labeled data
+FT_STEPS = {1.0: 6_000, 0.1: 3_000, 0.01: 1_500}    # ~19 / 96 / 480 epochs of labeled data
 FT_EVAL_EVERY = 500
 FT_CLIP = 5.0
 
 # Linear probe: frozen encoder + BatchNorm(affine=False) + Linear CTC head
 LP_LR = 3e-3
-LP_STEPS = 4_000
+LP_STEPS = 2_000

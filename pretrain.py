@@ -19,7 +19,7 @@ import torch
 from config import *
 from models.vision_transformer import VisionTransformerEncoder, count_params
 from methods import MAE, SeqCLR, DINO
-from train_utils import lr_at, set_lr, param_groups, amp_setup, autocast
+from train_utils import lr_at, set_lr, param_groups, amp_setup, autocast, fmt_time
 
 METHODS = ("mae", "seqclr", "dino")
 
@@ -65,18 +65,24 @@ def pretrain(method_name, bank, train_idx, epochs=None, batch_size=PRETRAIN_BATC
         opt.load_state_dict(ck["optimizer"])
         scaler.load_state_dict(ck["scaler"])
         step, start_epoch, history, elapsed = ck["step"], ck["epoch"], ck["history"], ck["elapsed"]
-        print(f"[{method_name}] resumed from epoch {start_epoch}, step {step}")
+        print(f" {method_name.upper()}: resumed from epoch {start_epoch} (step {step})")
 
+    name = method_name.upper()
     if verbose:
-        print(f"[{method_name}] encoder params: {count_params(method.downstream_encoder()):,} | "
-              f"method params (incl. discarded heads/decoder): {count_params(method):,} | "
-              f"steps: {total} ({steps_per_epoch}/epoch) | lr {lr} | amp {amp_dtype}")
+        gpu = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
+        print(f"\n{'═' * 78}")
+        print(f" {name} pretraining  │  {gpu}  │  amp: {str(amp_dtype).replace('torch.', '')}")
+        print(f" encoder {count_params(method.downstream_encoder()):,} params  │  "
+              f"with discarded heads {count_params(method):,}  │  "
+              f"{epochs} epochs × {steps_per_epoch} steps  │  lr {lr:g}")
+        print(f"{'═' * 78}")
 
     method.train()
     t0 = time.time()
     for epoch in range(start_epoch, epochs):
         if step >= total:
             break
+        ep_t0, ep_n, ep_sums = time.time(), 0, {}
         for idx in bank.iterate(train_idx, batch_size, shuffle=True, drop_last=True):
             if step >= total:
                 break
@@ -94,14 +100,31 @@ def pretrain(method_name, bank, train_idx, epochs=None, batch_size=PRETRAIN_BATC
             scaler.update()
             method.after_step(step)
 
-            if step % log_every == 0 or step == total - 1:
-                rec = {"step": step, "epoch": epoch, "lr": opt.param_groups[0]["lr"],
-                       **{k: float(v) for k, v in logs.items()}}
-                history.append(rec)
-                if verbose:
-                    extra = " | ".join(f"{k}={v:.4f}" for k, v in rec.items() if k not in ("step", "epoch", "lr"))
-                    print(f"[{method_name}] ep {epoch + 1}/{epochs} step {step}/{total} | {extra}")
+            for k, v in logs.items():                     # summed on the GPU, no sync per step
+                ep_sums[k] = ep_sums.get(k, 0.0) + v.detach().float()
+            ep_n += 1
+            if step % log_every == 0 or step == total - 1:  # fine-grained history for the plots
+                history.append({"step": step, "epoch": epoch, "lr": opt.param_groups[0]["lr"],
+                                **{k: float(v) for k, v in logs.items()}})
             step += 1
+
+        if verbose and ep_n:
+            avg = {k: float(v) / ep_n for k, v in ep_sums.items()}
+            ep_time = time.time() - ep_t0
+            done = epoch + 1 - start_epoch
+            eta = (time.time() - t0) / done * (epochs - epoch - 1)
+            parts = [f"loss {avg.pop('loss'):.4f}"]
+            if "pos_acc" in avg:
+                parts.append(f"pos_acc {avg.pop('pos_acc') * 100:5.1f}%")
+            if "teacher_entropy" in avg:
+                parts.append(f"teacher_H {avg.pop('teacher_entropy'):.2f}")
+            if "prototypes" in avg:
+                parts.append(f"protos {avg.pop('prototypes'):.0f}")
+            if "instances" in avg:
+                parts.append(f"windows/batch {avg.pop('instances'):.0f}")
+            print(f" {name} ep {epoch + 1:3d}/{epochs} │ " + " │ ".join(parts) +
+                  f" │ lr {opt.param_groups[0]['lr']:.1e} │ {fmt_time(ep_time)}/ep │ "
+                  f"elapsed {fmt_time(elapsed + time.time() - t0)} │ ETA {fmt_time(eta)}", flush=True)
 
         if (epoch + 1) % PRETRAIN_CKPT_EVERY == 0 and step < total:
             torch.save({"method_state": method.state_dict(), "optimizer": opt.state_dict(),
@@ -120,7 +143,7 @@ def pretrain(method_name, bank, train_idx, epochs=None, batch_size=PRETRAIN_BATC
     if partial.exists():
         partial.unlink()
     if verbose:
-        print(f"[{method_name}] done in {train_min:.1f} min -> {out_path}")
+        print(f"{'─' * 78}\n {name} done in {fmt_time(train_min * 60)}  →  {out_path}\n")
     return out_path, history
 
 

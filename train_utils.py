@@ -44,9 +44,14 @@ def param_groups(model, weight_decay: float, llrd: float = 1.0, depth: int = 6):
 
 
 def amp_setup(device):
-    """bf16 autocast on GPUs that support it (L4, A100), fp16 + GradScaler otherwise, nothing on CPU."""
+    """
+    bf16 on Ampere or newer (A100, L4: compute capability >= 8), fp16 + GradScaler on older GPUs
+    (T4 = 7.5, V100 = 7.0), nothing on CPU. T4 reports bf16 as "supported" but only emulates it,
+    which is several times slower than its fp16 tensor cores.
+    """
     if str(device).startswith("cuda") and torch.cuda.is_available():
-        dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+        major, _ = torch.cuda.get_device_capability()
+        dtype = torch.bfloat16 if major >= 8 else torch.float16
     else:
         dtype = None
     scaler = torch.amp.GradScaler("cuda", enabled=(dtype == torch.float16))
@@ -60,3 +65,15 @@ def autocast(dtype):
 def sync(device):
     if str(device).startswith("cuda") and torch.cuda.is_available():
         torch.cuda.synchronize()
+
+
+def fmt_time(seconds: float) -> str:
+    """3725 -> '1h 02m', 135 -> '2m 15s', 9 -> '9s'."""
+    seconds = int(max(0, seconds))
+    h, rem = divmod(seconds, 3600)
+    m, s = divmod(rem, 60)
+    if h:
+        return f"{h}h {m:02d}m"
+    if m:
+        return f"{m}m {s:02d}s"
+    return f"{s}s"

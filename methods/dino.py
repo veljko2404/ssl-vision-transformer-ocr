@@ -7,6 +7,11 @@ collapse is avoided by centering (subtracting a running mean of teacher outputs)
 sharpening (low teacher temperature).
 
 Differences from the original, chosen for text lines and a 1M-parameter model:
+- the student's view is shifted horizontally by a random number of columns and its column
+  features are shifted back before pooling, so matching windows show the same characters at
+  different absolute positions. Without this the loss can be solved by encoding only the window
+  position (no negatives punish it, unlike SeqCLR); in a first run DINO reached loss 0.1 and
+  teacher entropy 0.04 after 3 epochs and fine-tuned worse than training from scratch
 - instances are the K horizontal windows of a line (same as SeqCLR), not the whole image;
   this follows the idea of character/sequence-level distillation for text (CCD, ICCV 2023)
 - two global views, no multi-crop (local crops of a text line cut characters arbitrarily)
@@ -23,7 +28,7 @@ from config import (N_WINDOWS, DINO_OUT_DIM, DINO_HIDDEN, DINO_BOTTLENECK, DINO_
                         DINO_STUDENT_TEMP, DINO_MOMENTUM, DINO_CENTER_MOMENTUM)
 from models.vision_transformer import _init_weights
 from methods.augment import augment
-from methods.common import SSLMethod, window_pool, ink_windows
+from methods.common import SSLMethod, window_pool, ink_windows, random_column_shift, unshift_columns
 
 
 class DINOHead(nn.Module):
@@ -65,8 +70,11 @@ class DINO(SSLMethod):
         self.teacher_head.eval()
         return self
 
-    def _windows(self, enc, v):
-        return window_pool(enc.to_columns(enc(v)), self.K)
+    def _windows(self, enc, v, shift=None):
+        cols = enc.to_columns(enc(v))
+        if shift is not None:
+            cols = unshift_columns(cols, shift)
+        return window_pool(cols, self.K)
 
     def _ce(self, t_prob, s_logits):
         return -(t_prob * F.log_softmax(s_logits / self.s_temp, dim=-1)).sum(-1).mean()
@@ -74,10 +82,14 @@ class DINO(SSLMethod):
     def loss(self, x, step):
         B = x.shape[0]
         valid = ink_windows(x, self.K)
-        v = torch.cat([augment(x, "strong"), augment(x, "strong")])
+        # view 1 unshifted, view 2 shifted by a random number of columns (undone on the features)
+        v1 = augment(x, "strong")
+        v2, shift = random_column_shift(augment(x, "strong"), self.encoder.patch[1])
+        zero = torch.zeros_like(shift)
+        v, sh = torch.cat([v1, v2]), torch.cat([zero, shift])
         with torch.no_grad():
-            t = self.teacher_head(self._windows(self.teacher, v))     # [2B, K, out]
-        s = self.head(self._windows(self.encoder, v))
+            t = self.teacher_head(self._windows(self.teacher, v, sh))  # [2B, K, out], aligned to x
+        s = self.head(self._windows(self.encoder, v, sh))
 
         t1, t2 = t[:B][valid], t[B:][valid]
         s1, s2 = s[:B][valid], s[B:][valid]
@@ -90,7 +102,9 @@ class DINO(SSLMethod):
                                                  alpha=1 - self.center_m)
             # collapse monitor: log(out_dim)=6.93 -> uniform collapse, 0 -> one-hot collapse
             ent = -(tp1 * tp1.clamp_min(1e-12).log()).sum(-1).mean()
-        return loss, {"loss": loss.detach(), "teacher_entropy": ent,
+            # how many different prototypes the teacher uses in this batch (partial-collapse monitor)
+            protos = torch.tensor(float(tp1.argmax(-1).unique().numel()))
+        return loss, {"loss": loss.detach(), "teacher_entropy": ent, "prototypes": protos,
                       "instances": torch.tensor(float(t1.shape[0]))}
 
     def after_backward(self, step):
